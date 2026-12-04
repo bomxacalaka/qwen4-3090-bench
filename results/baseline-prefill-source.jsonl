@@ -1,0 +1,1 @@
+{"workload": "source", "prompt_tokens": 32000, "runs": [{"output_tokens": 256, "ttft_s": 12.17663174297195, "decode_tokens_s": 46.957780273987595, "prefill_s": 12.169797995942645, "prefill_tokens_s": 2629.4602433556133, "cached_prompt_tokens": 0}], "median_ttft_s": 12.17663174297195, "median_decode_tokens_s": 46.957780273987595}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure streaming TTFT and decode rate at concurrency one."""
+"""Measure prefill, streaming TTFT, and decode rate at concurrency one."""
 import argparse
 import json
 import random
@@ -32,6 +32,39 @@ class Client:
     def encode(self, prompt):
         with self.post("/tokenize", {"prompt": prompt, "add_special_tokens": False}) as response:
             return json.load(response)["tokens"]
+
+    def prefill_counters(self):
+        names = (
+            "vllm:request_prefill_time_seconds_sum",
+            "vllm:request_prefill_time_seconds_count",
+            "vllm:prompt_tokens_cached_total",
+        )
+        counters = {name: 0.0 for name in names}
+        seen = set()
+        with urllib.request.urlopen(self.origin + "/metrics", timeout=10) as response:
+            for raw in response:
+                line = raw.decode()
+                name = line.partition("{")[0].partition(" ")[0]
+                if name in counters:
+                    counters[name] += float(line.rsplit(maxsplit=1)[-1])
+                    seen.add(name)
+        if seen != set(names):
+            raise RuntimeError("Missing vLLM prefill counters. Run one measured request at a time.")
+        return tuple(counters[name] for name in names)
+
+    def measure(self, prompt, output_tokens, server_prefill):
+        if not server_prefill:
+            return self.generate(prompt, output_tokens)
+        before_s, before_count, before_cached = self.prefill_counters()
+        result = self.generate(prompt, output_tokens)
+        after_s, after_count, after_cached = self.prefill_counters()
+        elapsed = after_s - before_s
+        cached = after_cached - before_cached
+        if after_count - before_count != 1 or elapsed <= 0 or not 0 <= cached < len(prompt):
+            raise RuntimeError("Unexpected counter change. Reserve the server for this benchmark.")
+        result.update(prefill_s=elapsed, prefill_tokens_s=(len(prompt) - cached) / elapsed,
+                      cached_prompt_tokens=int(cached))
+        return result
 
     def generate(self, prompt, output_tokens):
         started = time.perf_counter()
@@ -114,6 +147,8 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--output-tokens", type=int, default=256)
     parser.add_argument("--workload", choices=("notes", "source"), default="notes")
+    parser.add_argument("--server-prefill", action="store_true",
+                        help="Measure server prefill from vLLM counters on an isolated server")
     args = parser.parse_args()
     if args.runs < 1 or args.output_tokens < 2 or min(args.sizes) < 1:
         parser.error("Use at least one run, two output tokens, and positive prompt lengths")
@@ -123,9 +158,10 @@ def main():
     client.generate(client.encode("Write a short field guide to forest trails.\n\n"), 32)
     for size in args.sizes:
         runs = [
-            client.generate(
+            client.measure(
                 build_prompt(client, args.workload, size, trial, content, suffix),
                 args.output_tokens,
+                args.server_prefill,
             )
             for trial in range(args.runs)
         ]

@@ -4,18 +4,28 @@ Serve text with the Qwen4-35B-A3B NVFP4 checkpoint on one 24 GB RTX 3090. The tu
 
 ## Benchmarks
 
-At 128,000 input tokens, selective offload raised decode from **46.5 to 87.1 tok/s** (**1.87×**) and cut time to first token from **47.0 to 31.0 s**.
+At 128,000 input tokens, selective offload raised prompt processing from **2,723 to 4,159 input tok/s**, decode from **46.5 to 87.1 tok/s** (**1.87×**), and cut time to first token from **47.0 to 31.0 s**.
 
-![Grouped bars comparing median decode speed and time to first token](results/benchmark.png)
+![Grouped bars comparing prompt processing and median decode speed](results/benchmark.png)
 
-| Workload | Input tokens | Baseline decode | Selective decode | Baseline TTFT | Selective TTFT |
-|---|---:|---:|---:|---:|---:|
-| Notes | 8,192 | 46.9 tok/s | **89.0 tok/s** | 2.91 s | **1.87 s** |
-| Source | 32,000 | 46.8 tok/s | **88.0 tok/s** | 12.19 s | **8.20 s** |
-| Notes | 64,000 | 46.7 tok/s | **88.2 tok/s** | 23.25 s | **15.11 s** |
-| Notes | 128,000 | 46.5 tok/s | **87.1 tok/s** | 46.99 s | **31.05 s** |
+| Workload | Input tokens | Baseline encode | Tuned encode | Baseline decode | Tuned decode | TTFT baseline → tuned |
+|---|---:|---:|---:|---:|---:|---:|
+| Notes | 8,192 | 2,826 tok/s | **4,380 tok/s** | 46.9 tok/s | **89.0 tok/s** | 2.91 → 1.87 s |
+| Source | 32,000 | 2,629 tok/s | **3,938 tok/s** | 46.8 tok/s | **88.0 tok/s** | 12.19 → 8.20 s |
+| Notes | 64,000 | 2,755 tok/s | **4,253 tok/s** | 46.7 tok/s | **88.2 tok/s** | 23.25 → 15.11 s |
+| Notes | 128,000 | 2,723 tok/s | **4,159 tok/s** | 46.5 tok/s | **87.1 tok/s** | 46.99 → 31.05 s |
 
-Measured on one RTX 3090 24 GB (250 W cap, PCIe 4.0 ×16), with a Ryzen 5 7600X and 64 GB of system RAM. Each cell is the median of three independent streaming requests with 256 output tokens, at concurrency one. [Methodology and raw runs](results/README.md)
+Measured on one RTX 3090 24 GB (250 W cap, PCIe 4.0 ×16), with a Ryzen 5 7600X and 64 GB of system RAM. Encode is text prefill measured by the vLLM server in one instrumented request per row. Decode and time to first token (TTFT) are medians of three independent streaming requests with 256 output tokens, at concurrency one. [Methodology and raw runs](results/README.md)
+
+### RAM and VRAM
+
+| Peak sampled memory | Baseline | Selective offload |
+|---|---:|---:|
+| GPU VRAM (whole card) | 22.71 GiB | 22.79 GiB |
+| Host RAM (anonymous + shared) | 24.22 GiB | 24.06 GiB |
+| Container RAM charge (includes filesystem cache) | 32.00 GiB | 32.00 GiB |
+
+Memory was sampled at approximately 1 Hz across the instrumented requests after the server was ready. [Memory measurements](results/README.md#runtime)
 
 ## Run the model
 
